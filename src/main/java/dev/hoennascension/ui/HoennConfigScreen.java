@@ -25,6 +25,7 @@ import java.util.function.Supplier;
  */
 public final class HoennConfigScreen extends Screen {
     private static final Theme T = Theme.ABISMO;
+    private static final int EMBEDDED_ACCENT = 0xFFFFC247;
     private static final String[] ANCHORS = {"top_left", "top_right", "bottom_left", "bottom_right"};
     private static final int HEADER_H = 28;
     private static final int PAD = 8;
@@ -144,11 +145,17 @@ public final class HoennConfigScreen extends Screen {
     private static final class Cycle extends Opt {
         final Supplier<String> value;
         final Runnable next;
+        final Supplier<Theme> iconTheme;
 
         Cycle(String key, Supplier<String> value, Runnable next) {
+            this(key, value, next, null);
+        }
+
+        Cycle(String key, Supplier<String> value, Runnable next, Supplier<Theme> iconTheme) {
             super(key);
             this.value = value;
             this.next = next;
+            this.iconTheme = iconTheme;
         }
 
         @Override
@@ -158,8 +165,16 @@ public final class HoennConfigScreen extends Screen {
             rx = x + w - PAD - sw;
             rw = sw;
             c.fillGradient(rx, y + 4, rx + sw, y + 20, Gfx.alpha(T.edgeA, 0.55f), Gfx.alpha(T.edgeC, 0.55f));
-            String s = tr.trimToWidth(value.get(), sw - 8);
-            c.drawText(tr, s, rx + sw / 2 - tr.getWidth(s) / 2, y + 8, 0xFFFFFFFF, true);
+            int textStart = rx + 4;
+            int textWidth = sw - 8;
+            if (iconTheme != null) {
+                Theme theme = iconTheme.get();
+                Gfx.pokeball(c, rx + 5, y + 6, theme.pokeballColor);
+                textStart += 14;
+                textWidth -= 14;
+            }
+            String s = tr.trimToWidth(value.get(), textWidth);
+            c.drawText(tr, s, textStart + (textWidth - tr.getWidth(s)) / 2, y + 8, 0xFFFFFFFF, true);
         }
 
         @Override
@@ -244,6 +259,7 @@ public final class HoennConfigScreen extends Screen {
     // ---- Estado --------------------------------------------------------------------------
 
     private final Screen parent;
+    private final Runnable embeddedClose;
     private final List<Category> cats = new ArrayList<>();
     private final List<TextFieldWidget> textFields = new ArrayList<>();
     private int active = 0;
@@ -253,8 +269,13 @@ public final class HoennConfigScreen extends Screen {
     private int px, py, pw, ph, sbW, listX, listW, listTop, listBottom;
 
     public HoennConfigScreen(Screen parent) {
+        this(parent, null);
+    }
+
+    public HoennConfigScreen(Screen parent, Runnable embeddedClose) {
         super(Text.translatable("hoennascension.config.title"));
         this.parent = parent;
+        this.embeddedClose = embeddedClose;
     }
 
     // ---- Construcción de las categorías --------------------------------------------------
@@ -318,7 +339,7 @@ public final class HoennConfigScreen extends Screen {
 
         cats.add(new Category("appearance", 0xA481DE, List.of(
                 new Cycle("theme", () -> Theme.byId(cfg.theme).displayName(),
-                        () -> cfg.theme = Theme.byId(cfg.theme).next().id),
+                        () -> cfg.theme = Theme.byId(cfg.theme).next().id, () -> Theme.byId(cfg.theme)),
                 new Slider("menuOpacity", 0.15, 1.0, 0.05, () -> cfg.menuOpacity, v -> cfg.menuOpacity = (float) v,
                         HoennConfigScreen::pct),
                 new Toggle("showLogo", () -> cfg.showLogo, v -> cfg.showLogo = v),
@@ -429,11 +450,18 @@ public final class HoennConfigScreen extends Screen {
     public void render(DrawContext c, int mx, int my, float delta) {
         HoennConfig cfg = HoennConfig.get();
         TextRenderer tr = textRenderer;
-        c.fill(0, 0, width, height, 0x88000000);
-        Gfx.panel(c, px, py, pw, ph, T, 0.94f);
+        c.fill(0, 0, width, height, embeddedClose != null ? 0xCC000000 : 0x88000000);
+        Gfx.panel(c, px, py, pw, ph, T, embeddedClose != null ? 1.0f : 0.94f);
+        if (embeddedClose != null) {
+            c.fill(px, py, px + pw, py + 2, EMBEDDED_ACCENT);
+            c.fill(px, py + 2, px + 2, py + ph - 2, EMBEDDED_ACCENT);
+            c.fill(px + pw - 2, py + 2, px + pw, py + ph - 2, EMBEDDED_ACCENT);
+            c.fill(px, py + ph - 2, px + pw, py + ph, EMBEDDED_ACCENT);
+        }
 
         // Cabecera: título e interruptor general
-        c.drawText(tr, tr.trimToWidth(title.getString(), Math.max(40, pw - 220)), px + 12, py + 10, T.text, true);
+        Text heading = embeddedClose != null ? Text.translatable("hoennascension.page.settings") : title;
+        c.drawText(tr, tr.trimToWidth(heading.getString(), Math.max(40, pw - 220)), px + 12, py + 10, T.text, true);
         boolean hoverClose = Gfx.inside(mx, my, px + pw - 20, py + 7, 14, 14);
         c.drawText(tr, "x", px + pw - 16, py + 10, hoverClose ? 0xFFFF6A6A : T.muted, false);
         String state = Text.translatable(cfg.enabled ? "hoennascension.set.enabled.on" : "hoennascension.set.enabled.off").getString();
@@ -589,7 +617,12 @@ public final class HoennConfigScreen extends Screen {
 
     @Override
     public void close() {
-        if (client != null) client.setScreen(parent);
+        if (embeddedClose != null) {
+            HoennConfig.get().save();
+            embeddedClose.run();
+        } else if (client != null) {
+            client.setScreen(parent);
+        }
     }
 
     @Override

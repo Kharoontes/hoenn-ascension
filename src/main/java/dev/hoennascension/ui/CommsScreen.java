@@ -8,7 +8,6 @@ import dev.hoennascension.core.ClanRoster;
 import dev.hoennascension.core.Commands;
 import dev.hoennascension.core.DonationTracker;
 import dev.hoennascension.core.Whispers;
-import dev.hoennascension.core.Wondertrade;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -40,7 +39,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Panel principal con sidebar de navegación. Canales: Clan, Spawns, Teleport, Mercado, Wondertrade y Raids;
+ * Panel principal con sidebar de navegación. Canales: Clan, Spawns, Teleport, Mercado y Raids;
  * funciones: Donar y Ajustes. El chat normal de Minecraft no se modifica.
  * Movible, redimensionable (con límites) y proporcional al tamaño de la ventana; animaciones de apertura,
  * cierre, minimizado y plegado del sidebar. La X minimiza; Esc cierra del todo.
@@ -59,7 +58,6 @@ public final class CommsScreen extends Screen {
     private static final int AUTO_COLLAPSE_BELOW = 340;
     private static final int TP_CELL_W = 96;
     private static final int TP_CELL_H = 22;
-    private static final int WT_H = 58;
 
     // Símbolos que existen en la fuente de Minecraft (se ven igual para todos los jugadores)
     private static final String[] EMOJIS = {
@@ -82,13 +80,14 @@ public final class CommsScreen extends Screen {
     private final RaidsPane rp = new RaidsPane();
     private final List<int[]> subRects = new ArrayList<>(); // {x, y, w, h, índice} de los botones de subfiltro
     private final List<int[]> tpRects = new ArrayList<>();  // {x, y, w, h, índice} de la cuadrícula de Teleport
-    private final List<int[]> wtRects = new ArrayList<>();  // {x, y, w, h, acción} de los botones de Wondertrade
+    private final HoennConfigScreen inlineSettings;
 
     private String activeTab = "clan";
     private String subFilter;      // subfiltro activo del canal (null = todos)
     private int scroll = 0;
     private int tpScroll = 0;
     private boolean donateOpen;
+    private boolean inlineSettingsOpen;
     private boolean emojiOpen;
     private boolean payMode;       // el popup de importe es para pagar a rp.peer
 
@@ -151,6 +150,7 @@ public final class CommsScreen extends Screen {
     public CommsScreen(boolean fromPill) {
         super(Text.translatable("hoennascension.title"));
         this.fromPill = fromPill;
+        this.inlineSettings = new HoennConfigScreen(this, () -> inlineSettingsOpen = false);
     }
 
     // ---- Canal activo y tipo de página ---------------------------------------------------
@@ -166,7 +166,6 @@ public final class CommsScreen extends Screen {
 
     private boolean isRaids() { return view().equals("raids"); }
     private boolean isTeleport() { return view().equals("teleport"); }
-    private boolean isWondertrade() { return view().equals("wondertrade"); }
 
     /** Canal cuyos mensajes se muestran (Raids usa el canal interno de susurros). */
     private String viewTab() { return isRaids() ? "private" : activeTab; }
@@ -186,7 +185,7 @@ public final class CommsScreen extends Screen {
     private List<ChannelDef> visibleChannels() {
         List<ChannelDef> out = new ArrayList<>();
         for (ChannelDef c : HoennConfig.get().channels) {
-            if (!c.hidden && !c.isFallback()) out.add(c);
+            if (!c.hidden && !c.isFallback() && !"wondertrade".equals(c.id)) out.add(c);
         }
         return out;
     }
@@ -232,7 +231,6 @@ public final class CommsScreen extends Screen {
         int top = py + HEADER_H + 6;
         if (isRaids()) return top + 22;
         if (isTeleport()) return top + tpPanelH() + 6;
-        if (isWondertrade()) return top + WT_H + 6;
         if (subRow()) return top + 20;
         return top;
     }
@@ -335,7 +333,7 @@ public final class CommsScreen extends Screen {
         MinimizedPill.unsnooze();
 
         ChannelDef cur = activeChannelDef();
-        if (cur == null || cur.hidden) activeTab = firstChannel();
+        if (cur == null || cur.hidden || "wondertrade".equals(cur.id)) activeTab = firstChannel();
 
         applyInitialLayout(cfg);
 
@@ -371,6 +369,7 @@ public final class CommsScreen extends Screen {
         // Ningún campo recibe el foco por sí solo: se limpia en el primer fotograma
         needClearFocus = true;
         HoennAscensionClient.STORE.markRead(viewTab());
+        inlineSettings.init(client, width, height);
     }
 
     // ---- Mensajes ------------------------------------------------------------------------
@@ -517,7 +516,9 @@ public final class CommsScreen extends Screen {
 
     private boolean itemActive(SbItem it) {
         if (it.kind() == KIND_CHANNEL) return it.id().equals(activeTab);
-        return it.kind() == KIND_FUNC && it.id().equals("donate") && donateOpen;
+        if (it.kind() != KIND_FUNC) return false;
+        return (it.id().equals("donate") && donateOpen)
+                || (it.id().equals("settings") && inlineSettingsOpen);
     }
 
     private int unreadFor(SbItem it) {
@@ -602,7 +603,7 @@ public final class CommsScreen extends Screen {
             selectChannel(it.id());
         } else if (it.kind() == KIND_FUNC) {
             if (it.id().equals("donate")) openDonate();
-            else if (client != null) client.setScreen(new HoennConfigScreen(this));
+            else inlineSettingsOpen = true;
         }
     }
 
@@ -779,6 +780,7 @@ public final class CommsScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (inlineSettingsOpen) inlineSettings.tick();
         if (closeNow && client != null) {
             closeNow = false;
             client.setScreen(null);
@@ -1054,8 +1056,7 @@ public final class CommsScreen extends Screen {
 
         // Tema: un solo botón con los colores del tema actual (pulsa para pasar al siguiente)
         boolean hoverSwatch = Gfx.inside(mx, my, swatchX, btnY(), 14, 14);
-        Gfx.diamond(c, swatchX + 7, btnY() + 7, hoverSwatch ? 7 : 6, th.edgeAt(0.85f));
-        Gfx.diamond(c, swatchX + 7, btnY() + 7, 3, th.edgeAt(0.1f));
+        Gfx.pokeball(c, swatchX + 1, btnY() + 1, th.pokeballColor);
 
         boolean hoverPin = Gfx.inside(mx, my, pinX, btnY(), 14, 14);
         if (cfg.hudPinned) Gfx.diamond(c, pinX + 7, btnY() + 7, 5, th.edgeAt(0.5f));
@@ -1068,7 +1069,6 @@ public final class CommsScreen extends Screen {
         renderSidebar(c, th, mx, my, clip);
         if (isRaids()) renderRaidsTop(c, th, mx, my);
         else if (isTeleport()) renderTeleportGrid(c, th, mx, my);
-        else if (isWondertrade()) renderWondertrade(c, th, mx, my);
         else if (subRow()) renderSubFilters(c, th, mx, my);
         renderMessages(c, th, clip);
 
@@ -1112,6 +1112,10 @@ public final class CommsScreen extends Screen {
 
         if (animating) c.getMatrices().pop();
         HoennAscensionClient.POPUPS.renderOverScreen(c);
+        if (inlineSettingsOpen) {
+            inlineSettings.render(c, mx, my, delta);
+            return;
+        }
         if (animating || donateOpen) return;
 
         boolean hoverBanner = overBanner(mx, my);
@@ -1204,76 +1208,11 @@ public final class CommsScreen extends Screen {
         }
     }
 
-    private static String hms(long ms) {
-        long s = ms / 1000;
-        return String.format("%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60);
-    }
-
-    /** Wondertrade: cuenta atrás hasta el próximo intercambio, barra de progreso y botones. */
-    private void renderWondertrade(DrawContext c, Theme th, int mx, int my) {
-        TextRenderer tr = textRenderer;
-        wtRects.clear();
-        int x0 = cx + 4;
-        int y0 = py + HEADER_H + 6;
-        int w = msgW() - 8;
-        c.fill(x0, y0, x0 + w, y0 + WT_H, 0x22000000);
-        Gfx.hBand(c, x0, y0, x0 + w, y0 + 1, th, 0.8f, 0f, 1f);
-
-        int btnW = Math.min(104, Math.max(70, w / 3));
-        int leftW = w - btnW - 20;
-        long rem = Wondertrade.remainingMs();
-        String big;
-        int color;
-        if (rem < 0) {
-            big = "--:--:--";
-            color = th.muted;
-        } else if (rem == 0) {
-            big = Text.translatable("hoennascension.wt.available").getString();
-            color = 0xFF35C46A;
-        } else {
-            big = hms(rem);
-            color = th.text;
-        }
-        c.drawText(tr, tr.trimToWidth(Text.translatable("hoennascension.wt.next").getString(), leftW),
-                x0 + 8, y0 + 6, th.muted, false);
-        float scale = tr.getWidth(big) * 2 <= leftW ? 2f : 1f;
-        MatrixStack m = c.getMatrices();
-        m.push();
-        m.translate(x0 + 8, y0 + 17, 0f);
-        m.scale(scale, scale, 1f);
-        c.drawText(tr, big, 0, 0, color, !th.light);
-        m.pop();
-
-        int by = y0 + 42;
-        c.fill(x0 + 8, by, x0 + 8 + leftW, by + 6, 0x44000000);
-        float prog = rem < 0 ? 0f : (rem == 0 ? 1f : 1f - Math.min(1f, rem / (float) Wondertrade.cooldownMs()));
-        int fill = Math.round(leftW * prog);
-        if (fill > 0) Gfx.hBand(c, x0 + 8, by, x0 + 8 + fill, by + 6, th, 0.9f, 0f, prog);
-        if (rem < 0) {
-            c.drawText(tr, tr.trimToWidth(Text.translatable("hoennascension.wt.unknown").getString(), leftW),
-                    x0 + 8, by + 8, th.muted, false);
-        }
-
-        int bx = x0 + w - btnW - 8;
-        boolean h1 = !donateOpen && Gfx.inside(mx, my, bx, y0 + 8, btnW, 18);
-        c.fillGradient(bx, y0 + 8, bx + btnW, y0 + 26,
-                h1 ? 0xFF9D4EDD : 0xFF6F35B0, h1 ? 0xFF6F35B0 : 0xFF4A2380);
-        String cmd = HoennConfig.get().server.wondertradeCommand;
-        String l1 = tr.trimToWidth(cmd.isBlank() ? "/wondertrade" : cmd, btnW - 6);
-        c.drawText(tr, l1, bx + btnW / 2 - tr.getWidth(l1) / 2, y0 + 13, 0xFFFFFFFF, true);
-        wtRects.add(new int[]{bx, y0 + 8, btnW, 18, 0});
-
-        boolean h2 = !donateOpen && Gfx.inside(mx, my, bx, y0 + 32, btnW, 16);
-        c.fill(bx, y0 + 32, bx + btnW, y0 + 48, Gfx.alpha(th.text, h2 ? 0.22f : 0.12f));
-        String l2 = tr.trimToWidth(Text.translatable("hoennascension.wt.reset").getString(), btnW - 6);
-        c.drawText(tr, l2, bx + btnW / 2 - tr.getWidth(l2) / 2, y0 + 36, th.text, false);
-        wtRects.add(new int[]{bx, y0 + 32, btnW, 16, 1});
-    }
-
     // ---- Entrada -------------------------------------------------------------------------
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (inlineSettingsOpen) return inlineSettings.mouseClicked(mx, my, button);
         if (busy()) return true;
         HoennConfig cfg = HoennConfig.get();
 
@@ -1432,20 +1371,6 @@ public final class CommsScreen extends Screen {
                 if (inTpGrid(mx, my)) return true;
             }
 
-            // Wondertrade: botones
-            if (isWondertrade()) {
-                for (int[] r : wtRects) {
-                    if (Gfx.inside(mx, my, r[0], r[1], r[2], r[3])) {
-                        if (r[4] == 0) {
-                            Commands.run(cfg.server.wondertradeCommand);
-                        } else {
-                            Wondertrade.startCooldown();
-                        }
-                        return true;
-                    }
-                }
-            }
-
             // Arrastrar la ventana desde la cabecera (no hay acción de doble clic: nunca recoloca la ventana)
             if (Gfx.inside(mx, my, px, py, pw, HEADER_H)) {
                 dragging = true;
@@ -1459,6 +1384,7 @@ public final class CommsScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+        if (inlineSettingsOpen) return inlineSettings.mouseScrolled(mx, my, horizontal, vertical);
         if (donateOpen) return true;
         if (vertical != 0) {
             if (isRaids() && rp.scroll(mx, my, vertical)) return true;
@@ -1483,6 +1409,7 @@ public final class CommsScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (inlineSettingsOpen) return inlineSettings.keyPressed(keyCode, scanCode, modifiers);
         // Esc: primero cierra popups; si no, cierra el panel
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             if (donateOpen) {
@@ -1531,10 +1458,17 @@ public final class CommsScreen extends Screen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    @Override
+    public boolean charTyped(char chr, int modifiers) {
+        if (inlineSettingsOpen) return inlineSettings.charTyped(chr, modifiers);
+        return super.charTyped(chr, modifiers);
+    }
+
     // ---- Arrastre, cierre y guardado -------------------------------------------
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (inlineSettingsOpen) return inlineSettings.mouseDragged(mx, my, button, dx, dy);
         if (busy()) return true;
         if (donateOpen) return super.mouseDragged(mx, my, button, dx, dy);
         if (button == 0) {
@@ -1564,6 +1498,7 @@ public final class CommsScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        if (inlineSettingsOpen) return inlineSettings.mouseReleased(mx, my, button);
         if (button == 0 && (dragging || resizeMode != 0)) {
             dragging = false;
             resizeMode = 0;
@@ -1575,6 +1510,7 @@ public final class CommsScreen extends Screen {
 
     @Override
     public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (inlineSettingsOpen) return inlineSettings.keyReleased(keyCode, scanCode, modifiers);
         if (HoennAscensionClient.OPEN.matchesKey(keyCode, scanCode)) openKeyHeld = false;
         return super.keyReleased(keyCode, scanCode, modifiers);
     }

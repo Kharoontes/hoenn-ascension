@@ -10,21 +10,21 @@ import net.minecraft.text.Text;
 public final class Theme {
     public static final Theme KYOGRE = new Theme(0, "kyogre",
             0xFF06185A, 0xFF0F4AA8, 0xFF0C3ED8, 0xFF2F8CF0, 0xFF47B5F8,
-            0xFFE8EEFF, 0xFF8A94C0, 0x55000000, false, 1.0f);
+            0xFF2F8CF0, 0xFFE8EEFF, 0xFF8A94C0, 0x55000000, false, 1.0f);
     public static final Theme GROUDON = new Theme(1, "groudon",
             0xFF3A0608, 0xFF8A1410, 0xFFC20207, 0xFFE8451F, 0xFFFFA24A,
-            0xFFE8EEFF, 0xFF8A94C0, 0x55000000, false, 1.0f);
+            0xFFE8451F, 0xFFE8EEFF, 0xFF8A94C0, 0x55000000, false, 1.0f);
     public static final Theme PRIMAL = new Theme(2, "primal",
             0xFF16086A, 0xFF3A1688, 0xFF0C3ED8, 0xFF8A55E8, 0xFFE0202A,
-            0xFFE8EEFF, 0xFF8A94C0, 0x55000000, false, 1.0f);
+            0xFF8A55E8, 0xFFE8EEFF, 0xFF8A94C0, 0x55000000, false, 1.0f);
     /** Negro: casi negro con violeta y carmesí. También es el estilo de la pantalla de ajustes. */
     public static final Theme ABISMO = new Theme(3, "abismo",
             0xFF07030D, 0xFF22093A, 0xFF5A189A, 0xFF9D4EDD, 0xFFD7263D,
-            0xFFEADFF5, 0xFF9A86B3, 0x66000000, false, 1.25f);
+            0xFF514A59, 0xFFEADFF5, 0xFF9A86B3, 0x66000000, false, 1.25f);
     /** Verde: tonos esmeralda. */
     public static final Theme VERDE = new Theme(4, "verde",
             0xFF03170E, 0xFF0E4A2B, 0xFF0B7A3E, 0xFF22C76E, 0xFF9BF0B5,
-            0xFFE6FFF0, 0xFF86BFA0, 0x55000000, false, 1.1f);
+            0xFF22C76E, 0xFFE6FFF0, 0xFF86BFA0, 0x55000000, false, 1.1f);
 
     private static final Theme[] ALL = {KYOGRE, GROUDON, PRIMAL, ABISMO, VERDE};
     private static final long TRANSITION_MS = 450;
@@ -34,6 +34,8 @@ public final class Theme {
     public final int bgTop, bgBottom;
     /** Borde: izquierda, centro, derecha. */
     public final int edgeA, edgeB, edgeC;
+    /** Color identificativo de la Poké Ball del tema. */
+    public final int pokeballColor;
     public final int text, muted;
     /** Fondo de las barras de escritura. */
     public final int inputBg;
@@ -42,7 +44,7 @@ public final class Theme {
     /** Multiplicador de opacidad de los fondos. */
     public final float opacityMul;
 
-    private Theme(int index, String id, int bgTop, int bgBottom, int a, int b, int c,
+    private Theme(int index, String id, int bgTop, int bgBottom, int a, int b, int c, int pokeballColor,
                   int text, int muted, int inputBg, boolean light, float opacityMul) {
         this.index = index;
         this.id = id;
@@ -51,6 +53,7 @@ public final class Theme {
         this.edgeA = a;
         this.edgeB = b;
         this.edgeC = c;
+        this.pokeballColor = pokeballColor;
         this.text = text;
         this.muted = muted;
         this.inputBg = inputBg;
@@ -96,6 +99,7 @@ public final class Theme {
         return new Theme(b.index, b.id,
                 Gfx.lerp(a.bgTop, b.bgTop, t), Gfx.lerp(a.bgBottom, b.bgBottom, t),
                 Gfx.lerp(a.edgeA, b.edgeA, t), Gfx.lerp(a.edgeB, b.edgeB, t), Gfx.lerp(a.edgeC, b.edgeC, t),
+                Gfx.lerp(a.pokeballColor, b.pokeballColor, t),
                 Gfx.lerp(a.text, b.text, t), Gfx.lerp(a.muted, b.muted, t), Gfx.lerp(a.inputBg, b.inputBg, t),
                 b.light, a.opacityMul + (b.opacityMul - a.opacityMul) * t);
     }

@@ -62,6 +62,29 @@ public final class Gfx {
         }
     }
 
+    public static void pokeball(DrawContext c, int x, int y, int color) {
+        int[] starts = {4, 2, 1, 0, 0, 0, 0, 0, 0, 1, 2, 4};
+        int[] widths = {4, 8, 10, 12, 12, 12, 12, 12, 12, 10, 8, 4};
+        int outline = 0xFF17131D;
+        int lower = 0xFFECE8F1;
+
+        for (int row = 0; row < starts.length; row++) {
+            int rowX = x + starts[row];
+            int rowY = y + row;
+            c.fill(rowX, rowY, rowX + widths[row], rowY + 1, outline);
+            if (widths[row] <= 2) continue;
+
+            int innerX = rowX + 1;
+            int innerW = widths[row] - 2;
+            int fill = row < 5 ? color : row > 6 ? lower : outline;
+            c.fill(innerX, rowY, innerX + innerW, rowY + 1, fill);
+        }
+
+        c.fill(x + 4, y + 4, x + 8, y + 8, outline);
+        c.fill(x + 5, y + 5, x + 7, y + 7, 0xFFFFFFFF);
+        c.fill(x + 5, y + 5, x + 6, y + 6, outline);
+    }
+
     public static boolean inside(double mx, double my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
