@@ -27,6 +27,7 @@ public final class DonationTracker {
         final String failKey;
         boolean pending;
         String detail = "";
+        String ledgerId;
         long deadline;
 
         Tx(String tag, String sentKey, String doneKey, String failKey) {
@@ -76,16 +77,19 @@ public final class DonationTracker {
     /** Se llama justo después de enviar el comando de pago a un jugador. */
     public static void startPay(String player, long value) {
         begin(PAY, player + " - " + fmt(value), HoennConfig.get().server.payConfirmSeconds);
+        PAY.ledgerId = PaymentLedger.addOutgoing(player, value);
     }
 
     private static void check(Tx t, String failRegex, String okRegex, String plain) {
         if (!t.pending) return;
         if (matches(failRegex, plain)) {
             t.pending = false;
+            if (t == PAY) PaymentLedger.updateStatus(t.ledgerId, PaymentLedger.FAILED);
             String body = plain.length() > 80 ? plain.substring(0, 77) + "..." : plain;
             HoennAscensionClient.POPUPS.notice(t.tag, ICON, tr(t.failKey), body, RGB_FAIL, 7);
         } else if (matches(okRegex, plain)) {
             t.pending = false;
+            if (t == PAY) PaymentLedger.updateStatus(t.ledgerId, PaymentLedger.CONFIRMED);
             HoennAscensionClient.POPUPS.notice(t.tag, ICON, tr(t.doneKey), t.detail, RGB_OK, 6);
             HoennAscensionClient.playSound("levelup");
         }
@@ -101,6 +105,7 @@ public final class DonationTracker {
     private static void expire(Tx t) {
         if (t.pending && System.currentTimeMillis() > t.deadline) {
             t.pending = false;
+            if (t == PAY) PaymentLedger.updateStatus(t.ledgerId, PaymentLedger.UNCONFIRMED);
             HoennAscensionClient.POPUPS.notice(t.tag, ICON, tr(t.sentKey),
                     t.detail + " - " + tr("hoennascension.donate.unconfirmed"), RGB_PENDING, 5);
         }

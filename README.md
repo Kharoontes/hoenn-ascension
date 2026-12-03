@@ -17,6 +17,11 @@ Requiere JDK 21.
 - `Tab` cambia de pestaña, `AvPág/RePág` o rueda para scroll, botón de rombo = anclar al HUD
 - Botón central de la cabecera: cambia entre temas **Kyogre / Groudon / Primal**
 - `/hoennascension reload` recarga `config/hoennascension.json`; `/hoennascension clear` borra el historial
+- La **Bitácora de pagos** registra pagos enviados desde el panel y avisos de recepción con jugador e importe reconocibles.
+  Los datos y las notas se guardan solo en `config/hoennascension/payments.json`; desde la bitácora puedes exportarlos
+  manualmente a `config/hoennascension/payments.csv`. El historial se limita a 500 transacciones.
+- En **Raids**, el botón `+` inicia una conversación con `@jugador`; las conversaciones previas aparecen agrupadas
+  con su último mensaje y contador de no leídos. Al pulsar una notificación privada se abre el chat para responder.
 
 ## Versatilidad: canales por regex
 Cada canal de `config/hoennascension.json` define:

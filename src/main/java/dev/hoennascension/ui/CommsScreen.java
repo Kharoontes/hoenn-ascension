@@ -33,6 +33,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -118,6 +119,7 @@ public final class CommsScreen extends Screen {
     // Foco y tecla de abrir/cerrar
     private boolean needClearFocus = true;
     private boolean openKeyHeld;
+    private String requestedPeer;
 
     // Arrastre y redimensionado
     private boolean dragging;
@@ -151,6 +153,11 @@ public final class CommsScreen extends Screen {
         super(Text.translatable("hoennascension.title"));
         this.fromPill = fromPill;
         this.inlineSettings = new HoennConfigScreen(this, () -> inlineSettingsOpen = false);
+    }
+
+    public CommsScreen(String peer) {
+        this(false);
+        this.requestedPeer = peer;
     }
 
     // ---- Canal activo y tipo de página ---------------------------------------------------
@@ -293,7 +300,7 @@ public final class CommsScreen extends Screen {
 
     private void updatePlaceholder() {
         String key = switch (phKey()) {
-            case 2 -> "hoennascension.input.placeholder.raids";
+            case 2 -> "hoennascension.input.placeholder.whisper.none";
             case 1 -> "hoennascension.input.placeholder.whisper";
             default -> "hoennascension.input.placeholder";
         };
@@ -334,6 +341,12 @@ public final class CommsScreen extends Screen {
 
         ChannelDef cur = activeChannelDef();
         if (cur == null || cur.hidden || "wondertrade".equals(cur.id)) activeTab = firstChannel();
+        if (requestedPeer != null) {
+            activeTab = "raids";
+            rp.peer = requestedPeer;
+            requestedPeer = null;
+            HoennAscensionClient.STORE.markPeerRead(rp.peer);
+        }
 
         applyInitialLayout(cfg);
 
@@ -450,10 +463,19 @@ public final class CommsScreen extends Screen {
         // "@Jugador mensaje" = susurro
         if (s.startsWith("@")) {
             int sp = s.indexOf(' ');
-            if (sp > 1 && whisper(s.substring(1, sp), s.substring(sp + 1).trim())) {
+            String player = s.substring(1, sp > 1 ? sp : s.length());
+            if (sp < 0 && isRaids() && PLAYER.matcher(player).matches()) {
+                openWhisper(player);
                 input.setText("");
-                scroll = 0;
                 return;
+            }
+            if (sp > 1) {
+                if (whisper(player, s.substring(sp + 1).trim())) {
+                    input.setText("");
+                    if (isRaids()) openWhisper(player);
+                    scroll = 0;
+                    return;
+                }
             }
         }
 
@@ -505,6 +527,9 @@ public final class CommsScreen extends Screen {
             sbItems.add(new SbItem(KIND_FUNC, "donate", Text.translatable("hoennascension.donate").getString(), 0x35C46A, y, 16));
             y += 17;
         }
+        sbItems.add(new SbItem(KIND_FUNC, "payments",
+                Text.translatable("hoennascension.payments.nav").getString(), 0xFFC247, y, 16));
+        y += 17;
         sbItems.add(new SbItem(KIND_FUNC, "settings", Text.translatable("hoennascension.page.settings").getString(), 0x8FD8FF, y, 16));
         y += 17;
 
@@ -603,6 +628,7 @@ public final class CommsScreen extends Screen {
             selectChannel(it.id());
         } else if (it.kind() == KIND_FUNC) {
             if (it.id().equals("donate")) openDonate();
+            else if (it.id().equals("payments")) client.setScreen(new PaymentLedgerScreen(this));
             else inlineSettingsOpen = true;
         }
     }
@@ -795,6 +821,17 @@ public final class CommsScreen extends Screen {
         Commands.run(Commands.fill(tpl, "{player}", player, "{message}", msg));
         Whispers.sent(player, msg);
         return true;
+    }
+
+    private void openWhisper(String player) {
+        if (!PLAYER.matcher(player).matches()) return;
+        HoennConfig.get().addContact(player);
+        rp.peer = player;
+        HoennAscensionClient.STORE.markPeerRead(player);
+        cacheVersion = -1;
+        scroll = 0;
+        updatePlaceholder();
+        layoutWidgets();
     }
 
     private void openDonate() {
@@ -1344,7 +1381,13 @@ public final class CommsScreen extends Screen {
                 openPay();
                 return true;
             }
-            if (isRaids() && rp.click(mx, my)) return true;
+            if (isRaids() && rp.click(mx, my)) {
+                if (rp.consumeStartChatRequest()) {
+                    input.setText("@");
+                    setFocused(input);
+                }
+                return true;
+            }
 
             // Botones de subfiltro del canal (Spawns: Legendarios / Megas; Mercado: Ventas / Compras)
             if (subRow()) {
@@ -1539,15 +1582,21 @@ public final class CommsScreen extends Screen {
 // archivo a propósito, para no depender de otro archivo ni de su carpeta/paquete.
 // ---------------------------------------------------------------------------------------------
 final class RaidsPane {
-    private static final int ROW_H = 18;
+    private static final int ROW_H = 28;
     private static final int RGB = 0xA481DE;
+
+    private record Conversation(String name, ChatEntry latest, boolean online) {}
 
     /** Amigo con la conversación abierta (null = ninguno). */
     String peer;
 
     private int scroll;
     private int lx, ly, lw, lh;
-    private List<ClanRoster.Member> rows = new ArrayList<>();
+    private List<Conversation> rows = new ArrayList<>();
+    private int lastStoreVersion = -1;
+    private int lastContactsHash;
+    private long lastRosterRefresh;
+    private boolean startChatRequested;
 
     void layout(int contentLeft, int top, int contentW, int bottom) {
         lx = contentLeft + 4;
@@ -1566,36 +1615,64 @@ final class RaidsPane {
     }
 
     private int visibleRows() {
-        return Math.max(1, (lh - 6) / ROW_H);
+        return Math.max(1, (lh - 28) / ROW_H);
     }
 
     private int rowY(int visibleIndex) {
-        return ly + 4 + visibleIndex * ROW_H;
+        return ly + 26 + visibleIndex * ROW_H;
+    }
+
+    private void refreshRows() {
+        HoennConfig cfg = HoennConfig.get();
+        long now = System.currentTimeMillis();
+        int contactsHash = cfg.whisperContacts.hashCode();
+        if (lastStoreVersion == HoennAscensionClient.STORE.version && lastContactsHash == contactsHash
+                && now - lastRosterRefresh < 1000) return;
+
+        Map<String, String> names = new LinkedHashMap<>();
+        for (String name : cfg.whisperContacts) addName(names, name);
+        Map<String, ChatEntry> latest = HoennAscensionClient.STORE.latestPeerEntries();
+        for (ChatEntry entry : latest.values()) addName(names, entry.peer);
+        for (ClanRoster.Member member : ClanRoster.members()) addName(names, member.name());
+
+        rows = new ArrayList<>();
+        for (Map.Entry<String, String> entry : names.entrySet()) {
+            rows.add(new Conversation(entry.getValue(), latest.get(entry.getKey()), Faces.isOnline(entry.getValue())));
+        }
+        lastStoreVersion = HoennAscensionClient.STORE.version;
+        lastContactsHash = contactsHash;
+        lastRosterRefresh = now;
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, rows.size() - visibleRows())));
+    }
+
+    private static void addName(Map<String, String> names, String name) {
+        if (name != null && !name.isBlank()) names.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
     }
 
     void render(DrawContext c, Theme th, TextRenderer tr, int mx, int my, boolean modal, String[] tip) {
-        rows = ClanRoster.members();
+        refreshRows();
         c.fill(lx, ly, lx + lw, ly + lh, 0x22000000);
 
+        int newY = ly + 4;
+        boolean newHover = !modal && Gfx.inside(mx, my, lx + 2, newY, lw - 4, 18);
+        c.fill(lx + 2, newY, lx + lw - 2, newY + 18,
+                Gfx.alpha(newHover ? th.edgeB : th.text, newHover ? 0.3f : 0.12f));
+        String newLabel = expanded() ? Text.translatable("hoennascension.whisper.start").getString() : "+";
+        newLabel = tr.trimToWidth(newLabel, Math.max(6, lw - 12));
+        c.drawText(tr, newLabel, lx + (lw - tr.getWidth(newLabel)) / 2, newY + 5, th.text, !th.light);
+        if (newHover && !expanded()) tip[0] = Text.translatable("hoennascension.whisper.start").getString();
+
         if (rows.isEmpty()) {
-            if (expanded()) {
-                String tag = HoennConfig.get().server.clanTag;
-                int ty = ly + 6;
-                for (OrderedText l : tr.wrapLines(Text.translatable("hoennascension.raids.empty", tag), lw - 10)) {
-                    if (ty > ly + lh - 10) break;
-                    c.drawText(tr, l, lx + 5, ty, th.muted, false);
-                    ty += 10;
-                }
-            }
             return;
         }
 
         int vis = visibleRows();
         scroll = Math.max(0, Math.min(scroll, Math.max(0, rows.size() - vis)));
         for (int r = 0; r < vis && r + scroll < rows.size(); r++) {
-            ClanRoster.Member m = rows.get(r + scroll);
+            Conversation conversation = rows.get(r + scroll);
+            String name = conversation.name();
             int y = rowY(r);
-            boolean selected = m.name().equalsIgnoreCase(peer);
+            boolean selected = name.equalsIgnoreCase(peer);
             boolean hover = !modal && Gfx.inside(mx, my, lx + 1, y, lw - 2, ROW_H - 1);
             if (selected) {
                 c.fillGradient(lx + 1, y, lx + lw - 1, y + ROW_H - 1, Gfx.rgb(RGB, 0.35f), Gfx.rgb(RGB, 0.08f));
@@ -1606,22 +1683,28 @@ final class RaidsPane {
 
             int iconX = lx + 5;
             int iconY = y + 3;
-            Faces.draw(c, m.name(), iconX, iconY, 12);
-            if (m.online()) c.fill(iconX + 9, iconY + 9, iconX + 13, iconY + 13, 0xFF35C46A);
+            Faces.draw(c, name, iconX, iconY, 12);
+            boolean online = conversation.online();
+            if (online) c.fill(iconX + 9, iconY + 9, iconX + 13, iconY + 13, 0xFF35C46A);
             else c.fill(iconX, iconY, iconX + 12, iconY + 12, 0x88000000);
 
-            int unread = HoennAscensionClient.STORE.unreadPeer(m.name());
-            if (hover && !expanded()) tip[0] = m.name();
+            int unread = HoennAscensionClient.STORE.unreadPeer(name);
+            if (hover && !expanded()) tip[0] = name;
             if (expanded()) {
                 String badge = unread > 0 ? (unread > 99 ? "99+" : String.valueOf(unread)) : "";
                 int badgeW = badge.isEmpty() ? 0 : tr.getWidth(badge) + 4;
                 int max = Math.max(0, lw - 5 - 12 - 5 - badgeW - 6);
-                int col = m.online() ? (selected ? th.text : th.muted) : Gfx.alpha(th.muted, 0.55f);
-                c.drawText(tr, tr.trimToWidth(m.name(), max), iconX + 17, y + 5, col, !th.light);
+                int col = online ? (selected ? th.text : th.muted) : Gfx.alpha(th.muted, 0.55f);
+                c.drawText(tr, tr.trimToWidth(name, max), iconX + 17, y + 3, col, !th.light);
+                String preview = conversation.latest() == null
+                        ? Text.translatable("hoennascension.whisper.no.history").getString()
+                        : conversation.latest().shown();
+                c.drawText(tr, tr.trimToWidth(preview, Math.max(0, lw - 25 - badgeW)),
+                        iconX + 17, y + 15, th.muted, false);
                 if (unread > 0) {
-                    int bx = lx + lw - badgeW - 4;
-                    c.fill(bx, y + 4, bx + badgeW, y + 13, Gfx.rgb(RGB, 0.9f));
-                    c.drawText(tr, badge, bx + 2, y + 5, 0xFFFFFFFF, false);
+                    int bx = lx + lw - badgeW - 3;
+                    c.fill(bx, y + 3, bx + badgeW, y + 12, Gfx.rgb(RGB, 0.9f));
+                    c.drawText(tr, badge, bx + 2, y + 4, 0xFFFFFFFF, false);
                 }
             } else if (unread > 0) {
                 c.fill(iconX + 9, iconY - 1, iconX + 14, iconY + 4, Gfx.rgb(RGB, 1f));
@@ -1650,15 +1733,26 @@ final class RaidsPane {
     /** Clic en la lista: abre la conversación con ese amigo. */
     boolean click(double mx, double my) {
         if (!Gfx.inside(mx, my, lx, ly, lw, lh)) return false;
+        if (Gfx.inside(mx, my, lx + 2, ly + 4, lw - 4, 18)) {
+            startChatRequested = true;
+            return true;
+        }
         int vis = visibleRows();
         for (int r = 0; r < vis && r + scroll < rows.size(); r++) {
             if (Gfx.inside(mx, my, lx + 1, rowY(r), lw - 2, ROW_H - 1)) {
                 peer = rows.get(r + scroll).name();
+                HoennConfig.get().addContact(peer);
                 HoennAscensionClient.STORE.markPeerRead(peer);
                 return true;
             }
         }
         return true;
+    }
+
+    boolean consumeStartChatRequest() {
+        boolean requested = startChatRequested;
+        startChatRequested = false;
+        return requested;
     }
 
     boolean scroll(double mx, double my, double vertical) {

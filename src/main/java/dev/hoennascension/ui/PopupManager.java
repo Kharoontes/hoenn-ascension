@@ -31,6 +31,8 @@ public final class PopupManager {
         String deny;
         /** Jugador mencionado en una solicitud (se muestra su cara). */
         String face;
+        /** Conversación que se abre al pulsar una notificación de susurro. */
+        String peer;
         int rgb;
         long born;
         long life;
@@ -48,9 +50,14 @@ public final class PopupManager {
     private final List<Popup> popups = new ArrayList<>();
 
     public void push(String title, String body, ChannelDef ch) {
+        push(title, body, ch, null);
+    }
+
+    public void push(String title, String body, ChannelDef ch, String peer) {
         HoennConfig cfg = HoennConfig.get();
         Popup p = new Popup();
         p.title = title;
+        p.peer = peer;
         p.body = body.length() > 140 ? body.substring(0, 137) + "..." : body;
         p.rgb = ch.rgb();
         p.icon = ch.iconName();
@@ -117,12 +124,16 @@ public final class PopupManager {
 
     /** Clic del ratón sobre una notificación: botones Aceptar / Rechazar, o descartar un aviso simple. */
     public boolean click(double mx, double my) {
+        MinecraftClient mc = MinecraftClient.getInstance();
         for (int i = popups.size() - 1; i >= 0; i--) {
             Popup p = popups.get(i);
             if (!p.drawn || !Gfx.inside(mx, my, p.rx, p.ry, p.rw, p.rh)) continue;
             if (p.actionable()) {
                 if (Gfx.inside(mx, my, p.ax, p.ay, p.aw, p.ah)) run(p, true);
                 else if (Gfx.inside(mx, my, p.dx, p.dy, p.dw, p.dh)) run(p, false);
+            } else if (p.peer != null && mc.player != null) {
+                popups.remove(p);
+                mc.setScreen(new CommsScreen(p.peer));
             } else {
                 popups.remove(p);
             }
@@ -157,6 +168,7 @@ public final class PopupManager {
 
         int start = Math.max(0, popups.size() - MAX_VISIBLE);
         int y = 6;
+        boolean replyHovered = false;
         for (int i = start; i < popups.size(); i++) {
             Popup p = popups.get(i);
             long age = now - p.born;
@@ -224,7 +236,11 @@ public final class PopupManager {
             p.rw = W;
             p.rh = h;
             p.drawn = true;
+            if (p.peer != null && Gfx.inside(mx, my, x, y, W, h)) replyHovered = true;
             y += h + 4;
+        }
+        if (replyHovered) {
+            c.drawTooltip(tr, Text.translatable("hoennascension.whisper.reply"), (int) mx, (int) my);
         }
     }
 }

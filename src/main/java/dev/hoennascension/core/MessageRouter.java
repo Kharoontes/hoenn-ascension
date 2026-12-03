@@ -30,6 +30,7 @@ public final class MessageRouter {
         String plain = text.getString().trim();
         if (plain.isEmpty()) return true;
         DonationTracker.onMessage(plain);
+        if (!fromPlayer) PaymentLedger.detectIncoming(plain);
         Wondertrade.onMessage(plain);
 
         Route route = route(cfg, plain, fromPlayer);
@@ -82,7 +83,8 @@ public final class MessageRouter {
 
         if (!own && !ch.muted && (ch.popup || entry.mention)) {
             if (cfg.popups) {
-                HoennAscensionClient.POPUPS.push(ch.popup ? ch.name : "@", entry.shown() + entry.posSuffix(), ch);
+                String popupTitle = ch.id.equals("private") && entry.peer != null ? entry.peer : ch.name;
+                HoennAscensionClient.POPUPS.push(popupTitle, entry.shown() + entry.posSuffix(), ch, entry.peer);
             }
             String snd = ch.sound;
             if ((snd == null || snd.equals("none")) && entry.mention) snd = "orb";

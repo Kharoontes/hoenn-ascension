@@ -5,6 +5,7 @@ import dev.hoennascension.config.HoennConfig;
 import dev.hoennascension.core.DonationTracker;
 import dev.hoennascension.core.MessageRouter;
 import dev.hoennascension.core.MessageStore;
+import dev.hoennascension.core.PaymentLedger;
 import dev.hoennascension.core.SpawnLocator;
 import dev.hoennascension.core.Wondertrade;
 import dev.hoennascension.ui.CommsScreen;
@@ -49,6 +50,7 @@ public final class HoennAscensionClient implements ClientModInitializer {
     public void onInitializeClient() {
         HoennConfig cfg = HoennConfig.get();
         STORE.load();
+        PaymentLedger.load();
         // Una sola vez: re-clasifica el historial guardado con la estructura actual de canales
         if (cfg.historyVersion < 3) {
             STORE.reclassifyAll();

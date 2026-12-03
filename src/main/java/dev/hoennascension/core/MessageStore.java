@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -82,6 +83,16 @@ public final class MessageStore {
         }
         Collections.reverse(out);
         return out;
+    }
+
+    /** Conversaciones con su último mensaje, en orden de actividad reciente. */
+    public Map<String, ChatEntry> latestPeerEntries() {
+        Map<String, ChatEntry> latest = new LinkedHashMap<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            ChatEntry entry = all.get(i);
+            if (entry.peer != null) latest.putIfAbsent(entry.peer.toLowerCase(Locale.ROOT), entry);
+        }
+        return latest;
     }
 
     /** Borra el historial de una conversación. */
